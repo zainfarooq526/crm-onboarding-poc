@@ -61,3 +61,9 @@ with OAuth client credentials.
 - **Large files?** The POC caps at 10,000 rows. Beyond that, switch the sync step to the Bulk API 2.0.
 - **Security?** OAuth client credentials with a dedicated integration user. No passwords stored; secrets come
   from environment variables.
+
+## Added in v2
+
+**HubSpot (about 1 minute).** Back on the upload step, switch "Send to" to HubSpot and load the sample file again. Point out that the mapping screen is the same but the field list is shorter (no Lead Source), and that the results screen says HubSpot. Same pipeline, different CRM behind it. Value: a customer moving between CRMs, or running both, onboards the same way.
+
+**Data quality (about 1 minute).** Open the Data quality tab and click "Load mismatched demo records". Walk through one row of each kind: Bob's phone differs between systems, Dan was matched without an email on name + company, Alice exists twice in Salesforce. Say out loud that the report is read-only. Value: before anyone syncs two systems, they can see what would collide.
