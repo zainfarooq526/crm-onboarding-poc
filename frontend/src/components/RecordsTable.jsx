@@ -58,7 +58,7 @@ export default function RecordsTable({ jobId, tabs, showSalesforce = false, vers
               <th>Email</th>
               <th>Company</th>
               <th>Status</th>
-              {showSalesforce && <th>Salesforce</th>}
+              {showSalesforce && <th>CRM record</th>}
               <th>Notes</th>
             </tr>
           </thead>

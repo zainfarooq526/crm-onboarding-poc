@@ -11,7 +11,7 @@ export default function History({ items, activeId, onOpen }) {
             <button className={`history-item ${j.id === activeId ? "active" : ""}`} onClick={() => onOpen(j.id)}>
               <span className="h-name">{j.filename}</span>
               <span className="h-meta">
-                #{j.id} · {j.total_rows} rows · <span className={`h-status h-${j.status}`}>{STATUS[j.status]}</span>
+                #{j.id} · {j.target_crm === "hubspot" ? "HubSpot" : "Salesforce"} · {j.total_rows} rows · <span className={`h-status h-${j.status}`}>{STATUS[j.status]}</span>
               </span>
               {(j.status === "synced" || j.status === "partial") && (
                 <span className="h-meta">

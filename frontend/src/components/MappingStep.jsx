@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
 
+const CRM_LABEL = { salesforce: "Salesforce", hubspot: "HubSpot" };
+
 export default function MappingStep({ job, fields, busy, onBack, onSubmit }) {
   const [mapping, setMapping] = useState(() => job.mapping || job.suggested_mapping || {});
   const suggested = job.suggested_mapping || {};
@@ -20,7 +22,7 @@ export default function MappingStep({ job, fields, busy, onBack, onSubmit }) {
     <section>
       <div className="section-head">
         <div>
-          <h2>Map columns to Salesforce Lead fields</h2>
+          <h2>Map columns to {CRM_LABEL[job.target_crm]} fields</h2>
           <p className="muted">
             <strong>{job.filename}</strong> · {job.total_rows} rows · {job.headers.length} columns. Suggestions are
             pre-filled; change anything that looks wrong.
@@ -40,7 +42,7 @@ export default function MappingStep({ job, fields, busy, onBack, onSubmit }) {
             <tr>
               <th>CSV column</th>
               <th>Sample values</th>
-              <th>Salesforce field</th>
+              <th>{CRM_LABEL[job.target_crm]} field</th>
             </tr>
           </thead>
           <tbody>
@@ -66,7 +68,7 @@ export default function MappingStep({ job, fields, busy, onBack, onSubmit }) {
                         value={value}
                         className={isDupe ? "invalid" : ""}
                         onChange={(e) => setMapping({ ...mapping, [h]: e.target.value || null })}
-                        aria-label={`Salesforce field for ${h}`}
+                        aria-label={`CRM field for ${h}`}
                       >
                         <option value="">— Don't import —</option>
                         {fields.map((f) => (

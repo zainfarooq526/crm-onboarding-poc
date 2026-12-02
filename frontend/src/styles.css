@@ -197,3 +197,20 @@ select.invalid { border-color: var(--bad); }
   .panel { padding: 16px; }
   select { min-width: 160px; }
 }
+
+/* v2: CRM picker, page tabs, data quality page */
+.pages { display: flex; gap: 6px; max-width: 1180px; margin: 0 auto 12px; padding: 0 20px; }
+.page { background: none; color: var(--muted); border: 1px solid transparent; }
+.page.active { background: var(--accent-soft); color: var(--accent); }
+.targets { margin: 12px 0; }
+.target { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--border);
+  border-radius: 8px; cursor: pointer; }
+.target.active { border-color: var(--accent); }
+.quality { max-width: 1180px; margin: 0 auto; padding: 0 20px 40px; }
+.quality .stats { grid-template-columns: repeat(6, 1fr); }
+.quality h3 { margin: 22px 0 8px; }
+.quality table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.quality th, .quality td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.notice { background: var(--accent-soft); border-radius: 8px; padding: 10px 12px; margin: 12px 0; }
+@media (max-width: 900px) { .quality .stats { grid-template-columns: repeat(2, 1fr); } }
+.quality a { color: var(--accent); font-weight: 400; margin-left: 6px; }

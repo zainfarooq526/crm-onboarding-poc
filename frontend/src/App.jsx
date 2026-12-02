@@ -6,12 +6,18 @@ import MappingStep from "./components/MappingStep.jsx";
 import ReviewStep from "./components/ReviewStep.jsx";
 import ResultsStep from "./components/ResultsStep.jsx";
 import History from "./components/History.jsx";
+import QualityPage from "./components/QualityPage.jsx";
+
+export const CRM_LABEL = { salesforce: "Salesforce", hubspot: "HubSpot" };
 
 const STEP_FOR_STATUS = { uploaded: 1, mapped: 2, synced: 3, partial: 3 };
 
 export default function App() {
   const [health, setHealth] = useState(null);
+  const [crms, setCrms] = useState([]);
+  const [target, setTarget] = useState("salesforce");
   const [fields, setFields] = useState([]);
+  const [page, setPage] = useState(window.location.hash === "#quality" ? "quality" : "import");
   const [job, setJob] = useState(null);
   const [step, setStep] = useState(0);
   const [history, setHistory] = useState([]);
@@ -22,9 +28,15 @@ export default function App() {
 
   useEffect(() => {
     api.health().then(setHealth).catch((e) => setError(e.message));
-    api.fields().then((r) => setFields(r.fields));
+    api.crms().then((r) => setCrms(r.items));
     refreshHistory();
   }, [refreshHistory]);
+
+  // the field list depends on which CRM the open job is going to
+  const jobCrm = job?.target_crm || target;
+  useEffect(() => {
+    api.fields(jobCrm).then((r) => setFields(r.fields));
+  }, [jobCrm]);
 
   // Wraps an API call: shows a spinner, surfaces errors, and moves the wizard on success.
   const run = async (fn, nextStep) => {
@@ -65,20 +77,33 @@ export default function App() {
           </div>
           <div>
             <h1>Lead Onboarding</h1>
-            <p>CSV → field mapping → dedupe → Salesforce</p>
+            <p>CSV → field mapping → dedupe → Salesforce or HubSpot</p>
           </div>
         </div>
         {health && (
           <div className="badges">
-            <span className={`badge ${health.salesforce === "live" ? "badge-live" : ""}`}>
-              {health.salesforce === "live" ? "Live Salesforce org" : "Mock Salesforce org"}
-            </span>
+            {["salesforce", "hubspot"].map((name) => (
+              <span key={name} className={`badge ${health[name] === "live" ? "badge-live" : ""}`}>
+                {CRM_LABEL[name]}: {health[name]}
+              </span>
+            ))}
             <span className="badge">{health.database === "postgres" ? "PostgreSQL" : "SQLite"}</span>
           </div>
         )}
       </header>
 
-      <div className="layout">
+      <nav className="pages">
+        <button className={page === "import" ? "page active" : "page"} onClick={() => setPage("import")}>
+          Import
+        </button>
+        <button className={page === "quality" ? "page active" : "page"} onClick={() => setPage("quality")}>
+          Data quality
+        </button>
+      </nav>
+
+      {page === "quality" && <QualityPage crms={crms} />}
+
+      <div className="layout" style={{ display: page === "import" ? undefined : "none" }}>
         <main className="panel">
           <Stepper step={step} />
           {error && (
@@ -92,8 +117,11 @@ export default function App() {
           {step === 0 && (
             <UploadStep
               busy={busy}
-              onUpload={(file) => run(() => api.upload(file), 1)}
-              onSample={() => run(() => api.uploadSample(), 1)}
+              crms={crms}
+              target={target}
+              onTarget={setTarget}
+              onUpload={(file) => run(() => api.upload(file, target), 1)}
+              onSample={() => run(() => api.uploadSample(target), 1)}
             />
           )}
           {step === 1 && job && (

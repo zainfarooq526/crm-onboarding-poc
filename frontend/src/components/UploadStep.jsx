@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 
-export default function UploadStep({ busy, onUpload, onSample }) {
+export default function UploadStep({ busy, crms, target, onTarget, onUpload, onSample }) {
   const input = useRef(null);
   const [dragging, setDragging] = useState(false);
 
@@ -14,8 +14,18 @@ export default function UploadStep({ busy, onUpload, onSample }) {
       <h2>Upload a lead list</h2>
       <p className="muted">
         Any CSV export works: trade-show lists, spreadsheets, another CRM. Column names don't need to match
-        Salesforce; you'll map them next.
+        the CRM's; you'll map them next.
       </p>
+      <div className="row targets">
+        <span className="muted">Send to:</span>
+        {crms.map((c) => (
+          <label key={c.name} className={`target ${target === c.name ? "active" : ""}`}>
+            <input type="radio" name="target" checked={target === c.name} onChange={() => onTarget(c.name)} />
+            {c.label}
+            <span className="muted small"> {c.mode === "live" ? "live" : "not configured, using mock"}</span>
+          </label>
+        ))}
+      </div>
       <div
         className={`dropzone ${dragging ? "dragging" : ""}`}
         onDragOver={(e) => {

@@ -44,7 +44,7 @@ export default function ReviewStep({ job, busy, onBack, onSync }) {
             </a>
           )}
           <button disabled={!ready || busy} onClick={onSync}>
-            {busy ? "Syncing…" : `Sync ${ready} records to Salesforce →`}
+            {busy ? "Syncing…" : `Sync ${ready} records to ${job.target_crm === "hubspot" ? "HubSpot" : "Salesforce"} →`}
           </button>
         </div>
       </div>
