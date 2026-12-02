@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS import_jobs (
     id              SERIAL PRIMARY KEY,
     filename        TEXT NOT NULL,
     object_name     TEXT NOT NULL DEFAULT 'Lead',
+    target_crm      TEXT NOT NULL DEFAULT 'salesforce',
     status          TEXT NOT NULL DEFAULT 'uploaded',
     headers         JSONB NOT NULL DEFAULT '[]',
     mapping         JSONB,
@@ -96,8 +97,15 @@ class Database:
         with self.connect() as conn:
             if self.kind == "postgres":
                 conn.execute(POSTGRES_SCHEMA)
+                # databases created before v2 don't have this column yet
+                conn.execute(
+                    "ALTER TABLE import_jobs ADD COLUMN IF NOT EXISTS target_crm TEXT NOT NULL DEFAULT 'salesforce'"
+                )
             else:
                 conn.executescript(SQLITE_SCHEMA)
+                columns = [row[1] for row in conn.execute("PRAGMA table_info(import_jobs)")]
+                if "target_crm" not in columns:
+                    conn.execute("ALTER TABLE import_jobs ADD COLUMN target_crm TEXT NOT NULL DEFAULT 'salesforce'")
 
     # -- helpers -----------------------------------------------------------------------
     def _sql(self, sql: str) -> str:

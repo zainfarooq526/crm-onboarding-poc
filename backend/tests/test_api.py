@@ -23,7 +23,7 @@ def test_health(client):
 
 
 def test_fields(client):
-    names = [f["name"] for f in client.get("/api/salesforce/fields").json["fields"]]
+    names = [f["name"] for f in client.get("/api/crm/salesforce/fields").json["fields"]]
     assert "LastName" in names and "Company" in names
 
 
@@ -47,7 +47,7 @@ def test_full_flow(client, sf):
     assert r.status_code == 200
     assert (r.json["status"], r.json["created_rows"], r.json["updated_rows"]) == ("synced", 1, 1)
 
-    jane = next(lead for lead in sf.leads.values() if lead.get("Email") == "jane@acme.example")
+    jane = next(lead for lead in sf.records.values() if lead.get("Email") == "jane@acme.example")
     assert jane["FirstName"] == "Jane" and jane["LastName"] == "Doe"
 
     records = client.get(f"/api/imports/{job['id']}/records").json

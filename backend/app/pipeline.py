@@ -1,4 +1,4 @@
-"""Import pipeline: upload CSV -> apply mapping (normalize, validate, dedupe) -> sync to Salesforce."""
+"""Import pipeline: upload CSV -> apply mapping (normalize, validate, dedupe) -> sync to the target CRM."""
 
 from __future__ import annotations
 
@@ -6,10 +6,10 @@ import csv
 import io
 import logging
 
+from app.crm import CRMClient
 from app.db import Database, dumps
 from app.dedupe import dedupe, dedupe_key
 from app.fields import suggest_mapping
-from app.salesforce import SalesforceAPI
 from app.transform import mapping_problems, transform_row
 
 log = logging.getLogger(__name__)
@@ -53,11 +53,12 @@ def parse_csv(data: bytes) -> tuple[list[str], list[dict[str, str]]]:
     return headers, rows
 
 
-def create_import(db: Database, filename: str, data: bytes) -> dict:
+def create_import(db: Database, filename: str, data: bytes, target_crm: str = "salesforce") -> dict:
     headers, rows = parse_csv(data)
     job = db.fetchone(
-        "INSERT INTO import_jobs (filename, headers, total_rows) VALUES (%s, %s::jsonb, %s) RETURNING *",
-        (filename, dumps(headers), len(rows)),
+        "INSERT INTO import_jobs (filename, headers, total_rows, target_crm) VALUES (%s, %s::jsonb, %s, %s) "
+        "RETURNING *",
+        (filename, dumps(headers), len(rows), target_crm),
     )
     db.executemany(
         "INSERT INTO staged_records (job_id, row_number, raw) VALUES (%s, %s, %s::jsonb)",
@@ -142,7 +143,7 @@ def apply_mapping(db: Database, job_id: int, mapping: dict[str, str | None]) -> 
 # -- 3. sync -----------------------------------------------------------------------------------
 
 
-def sync_job(db: Database, job_id: int, sf: SalesforceAPI) -> dict:
+def sync_job(db: Database, job_id: int, crm: CRMClient) -> dict:
     job = get_job(db, job_id)
     if job["status"] == "uploaded":
         raise PipelineError("Map the fields before syncing")
@@ -154,12 +155,12 @@ def sync_job(db: Database, job_id: int, sf: SalesforceAPI) -> dict:
     if not rows:
         raise PipelineError("Nothing to sync")
 
-    # Match against what's already in Salesforce so re-imports update instead of duplicating.
-    by_email = sf.find_leads_by_email([str(r["mapped"].get("Email") or "") for r in rows])
+    # Match against what's already in the CRM so re-imports update instead of duplicating.
+    by_email = crm.find_by_email([str(r["mapped"].get("Email") or "") for r in rows])
     no_email = [r for r in rows if not r["mapped"].get("Email")]
     by_name: dict[str, str] = {}
     if no_email:
-        for lead in sf.find_leads_without_email([str(r["mapped"].get("LastName") or "") for r in no_email]):
+        for lead in crm.find_without_email([str(r["mapped"].get("LastName") or "") for r in no_email]):
             key = dedupe_key(lead)
             if key:
                 by_name.setdefault(key, lead["Id"])
@@ -175,12 +176,12 @@ def sync_job(db: Database, job_id: int, sf: SalesforceAPI) -> dict:
     if to_create:
         results += [
             (r, "created", res)
-            for (r, _), res in zip(to_create, sf.create_leads([p for _, p in to_create]), strict=True)
+            for (r, _), res in zip(to_create, crm.create([p for _, p in to_create]), strict=True)
         ]
     if to_update:
         results += [
             (r, "updated", res)
-            for (r, _), res in zip(to_update, sf.update_leads([p for _, p in to_update]), strict=True)
+            for (r, _), res in zip(to_update, crm.update([p for _, p in to_update]), strict=True)
         ]
 
     db.executemany(
@@ -198,7 +199,7 @@ def sync_job(db: Database, job_id: int, sf: SalesforceAPI) -> dict:
         "failed_rows = %s, synced_at = CURRENT_TIMESTAMP WHERE id = %s",
         ("partial" if failed else "synced", created, updated, failed, job_id),
     )
-    log.info("Job %s synced: %s created, %s updated, %s failed", job_id, created, updated, failed)
+    log.info("Job %s synced to %s: %s created, %s updated, %s failed", job_id, crm.name, created, updated, failed)
     return get_job(db, job_id)
 
 

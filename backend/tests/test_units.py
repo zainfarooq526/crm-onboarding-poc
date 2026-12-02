@@ -179,7 +179,7 @@ def test_client_credentials_and_composite_create():
         ]
     )
     sf = SalesforceClient.from_client_credentials("https://acme.my.salesforce.com", "id", "secret", session=session)
-    results = sf.create_leads([{"LastName": "A", "Company": "X"}, {"LastName": "B"}])
+    results = sf.create([{"LastName": "A", "Company": "X"}, {"LastName": "B"}])
 
     assert session.headers["Authorization"] == "Bearer tok"
     method, url, kwargs = session.calls[1]
@@ -195,7 +195,7 @@ def test_client_batches_200_and_pages_queries():
         [(200, [{"id": f"x{i}", "success": True} for i in range(200)]), (200, [{"id": "y", "success": True}])]
     )
     sf = SalesforceClient("https://i.example", "tok", session=session)
-    assert len(sf.update_leads([{"Id": str(i)} for i in range(201)])) == 201
+    assert len(sf.update([{"Id": str(i)} for i in range(201)])) == 201
     assert [c[0] for c in session.calls] == ["PATCH", "PATCH"]
 
     session = FakeSession(
@@ -205,5 +205,5 @@ def test_client_batches_200_and_pages_queries():
         ]
     )
     sf = SalesforceClient("https://i.example", "tok", session=session)
-    assert sf.find_leads_by_email(["a@x.com", "b@x.com"]) == {"a@x.com": "1", "b@x.com": "2"}
+    assert sf.find_by_email(["a@x.com", "b@x.com"]) == {"a@x.com": "1", "b@x.com": "2"}
     assert session.calls[1][1] == "https://i.example/next"
