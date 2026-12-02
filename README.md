@@ -2,84 +2,128 @@
 
 [![CI](https://github.com/zainfarooq526/crm-onboarding-poc/actions/workflows/ci.yml/badge.svg)](https://github.com/zainfarooq526/crm-onboarding-poc/actions/workflows/ci.yml)
 
-Upload a messy CSV of leads, map its columns, clean and dedupe the records, and sync them to Salesforce or HubSpot through their REST APIs. A second page compares the two CRMs and reports where their records disagree.
+Someone hands you a spreadsheet of leads from a trade show. The column names are whatever the last person typed, half the phone numbers are formatted differently, a few people are in there twice, and some of them are already in your CRM. This takes that file and gets it into Salesforce or HubSpot cleanly.
 
-**Stack:** React (Vite) · Flask · PostgreSQL · Salesforce REST API · HubSpot CRM API v3 · rapidfuzz · Docker
+React (Vite), Flask, PostgreSQL, the Salesforce REST API and the HubSpot CRM v3 API.
 
 ![Review step](docs/screenshot-review.png)
 
-> This repo used to be called `salesforce-onboarding-poc`. Version 2 added HubSpot and the data-quality report.
+This repo used to be `salesforce-onboarding-poc`. Version 2 added HubSpot and a page that compares the two CRMs.
 
-## What it does
+## Quick start
 
-| Step | What happens |
+Nothing to sign up for. Both CRMs are replaced by in-memory mocks until you add credentials.
+
+```bash
+docker compose up --build
+```
+
+Open http://localhost:8000, click **Use the sample file**, and click through.
+
+Or without Docker:
+
+```bash
+# API, uses SQLite if DATABASE_URL isn't set
+cd backend
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+flask --app wsgi run --port 5000
+
+# frontend in another terminal, proxies /api to :5000
+cd frontend
+npm install
+npm run dev
+```
+
+Then http://localhost:5173.
+
+## The four steps
+
+| | |
 |---|---|
-| **1. Upload** | Pick the target CRM and drag in any CSV. Encoding (UTF-8, Windows-1252) and delimiter (comma, semicolon, tab) are detected automatically. |
-| **2. Map fields** | Columns are auto-matched to the target's fields (`E-mail Address` → `Email`, `Surname` → `LastName`, `Name` → split into first/last). You can change any of them. Required fields are checked before you continue. |
-| **3. Review & dedupe** | Each row is normalized: name casing, lower-case emails, phones to E.164, `https://` on websites, `1,200` → `1200`. Rows are validated. Duplicates in the file are merged so no data is lost. Bad rows can be downloaded as an exceptions CSV. |
-| **4. Sync** | Existing records are looked up in the CRM (by email, or by name + company), then updated. The rest are created. Every row records its CRM id and whether it was created or updated. |
+| **Upload** | Pick Salesforce or HubSpot and drop in a CSV. It works out the encoding (UTF-8 or Windows-1252) and the delimiter (comma, semicolon, tab). |
+| **Map fields** | Columns are matched to CRM fields for you: `E-mail Address` becomes `Email`, `Surname` becomes `LastName`, a single `Name` column gets split into first and last. Change whatever it got wrong. |
+| **Review** | Rows are cleaned up (name casing, lower-case emails, phones to E.164, `https://` on websites, `1,200` to `1200`) and validated. Duplicates inside the file are merged so nothing is lost. Bad rows can be downloaded as a CSV with the reason for each. |
+| **Sync** | Each record is looked up in the CRM by email, or by name + company if there's no email. Found ones are updated, the rest created. Every row keeps its CRM id and whether it was a create or an update. |
 
-Running the same file twice updates the existing records and creates no duplicates.
+Run the same file through twice and the second run only updates. No duplicates.
 
-| Upload, with target picker | Map fields | Sync results |
+| Upload | Map fields | Results |
 |---|---|---|
 | ![Upload](docs/screenshot-upload.png) | ![Mapping](docs/screenshot-mapping.png) | ![Results](docs/screenshot-results.png) |
 
-## Two CRMs behind one interface
+## Salesforce and HubSpot are not the same shape
 
-The pipeline talks to a `CRMClient` protocol (`backend/app/crm.py`) with six methods: `find_by_email`, `find_without_email`, `create`, `update`, `describe_fields`, `list_records`. There are three implementations.
+Adding HubSpot was most of the work in v2, and the two APIs disagree about nearly everything:
 
-| | Salesforce (`salesforce.py`) | HubSpot (`hubspot.py`) | Mock (`crm.py`) |
-|---|---|---|---|
-| Object | Lead | Contact | either |
-| Auth | OAuth client credentials | private app token | none |
-| Lookup | SOQL `WHERE Email IN (...)` | Search API, `IN` filter, 100 per call | dict |
-| Writes | sObject Collections, 200 per call, per-record results | batch create/update, 100 per call | dict |
-| A bad record in a batch | only that record fails | whole batch is rejected, so the client resends that batch one record at a time | only that record fails |
-| Rate limits | n/a here | waits on 429 (`Retry-After`, else exponential backoff, 5 tries) | n/a |
+| | Salesforce | HubSpot |
+|---|---|---|
+| Object | Lead | Contact |
+| Auth | OAuth client credentials | private app token |
+| Lookup | SOQL, `WHERE Email IN (...)` | Search API with an `IN` filter, 100 per call |
+| Writes | sObject Collections, 200 per call | batch create / update, 100 per call |
+| One bad record in a batch | that record fails, the rest go in | the whole batch is rejected |
+| Rate limit | not an issue at this size | about 100 requests per 10 seconds |
 
-The pipeline uses one set of field names (the Salesforce Lead ones). The HubSpot client translates them in one dict (`Title` → `jobtitle`, `Company` → `company`, ...). `LeadSource` and `NumberOfEmployees` have no standard contact property, so the mapping step doesn't offer them when HubSpot is the target.
+The pipeline doesn't know any of that. It calls six methods on a `CRMClient` protocol (`backend/app/crm.py`): `find_by_email`, `find_without_email`, `create`, `update`, `describe_fields`, `list_records`. Each client turns those into its own API calls. The mock implements the same six, which is why the whole project runs with no accounts.
 
-**What has and hasn't been run against a real CRM:** with no credentials the app uses in-memory mocks for both, and that is how every number in this README was produced. The HubSpot client is written from the API reference and covered by 11 tests with mocked HTTP responses. It has not been run against a live HubSpot portal yet, so treat its handling of real error payloads as unproven.
+The "one bad record" row is the one that needed real thought. If HubSpot rejects a batch of 100 over one invalid email, the client resends those 100 one at a time. That's up to 100 extra calls, but 99 good records get in and the bad one gets its own error message in the exceptions file. Dropping all 100 seemed worse.
 
-## Data-quality report
+Field names inside the pipeline are the Salesforce Lead ones. The HubSpot client translates in a single dict (`Title` to `jobtitle` and so on). `LeadSource` and `NumberOfEmployees` don't have a standard HubSpot contact property, so the mapping screen doesn't offer them when HubSpot is the target. This kept validation and dedupe untouched, but it means HubSpot-only properties can't be mapped at all.
+
+### What hasn't touched a real CRM
+
+I want to be straight about this. Every number in this README came from the in-memory mocks. The HubSpot client is written from the API reference and has 11 tests that feed it mocked HTTP responses, including a 429, a rejected batch and a 207 multi-status. It has not been run against a live HubSpot portal. I'd expect the first real run to turn up something the docs didn't mention.
+
+## Data quality page
 
 ![Data quality page](docs/screenshot-quality.png)
 
-`GET /api/quality-report`, the Data quality page, or from the command line:
+If a company runs both CRMs, the records drift apart. This page pulls up to 5,000 records from each and shows where:
+
+- people who are only in one system
+- people in both whose phone, title or company doesn't match, with both values next to each other
+- likely duplicates inside one system (same key, different ids)
+- format problems: invalid emails, phones not in E.164, missing last name or company
+
+Matching is on email first. Records with no email are matched on last name + company using a similarity score (rapidfuzz, threshold 90), and the score is shown so you can judge it. At 90 it matches `Obrien` and `O'Brian` at the same company and does not match Smith and Jones who happen to share an employer. Go lower and it starts merging different people, which in a CRM does more damage than a missed match.
+
+Phones are compared by digits, so `+13125550100` and `(312) 555-0100` don't count as a conflict (the second one does show up under format problems).
+
+It only reads. When two systems disagree, which one is right is a person's call, so the page shows both and stops there. There's a test that checks nothing was written.
+
+From the command line:
 
 ```bash
 cd backend
 python -m app.quality --source salesforce --target hubspot
-python -m app.quality --demo          # no accounts needed, uses 15 built-in mismatched records
+python -m app.quality --demo          # no accounts, uses 15 built-in mismatched records
 ```
 
-It pulls up to 5,000 records from each CRM and reports, each with a CSV download:
+On those 15 records (8 Salesforce, 7 HubSpot) it should find 4 matches, 3 + 2 unmatched, 3 field conflicts, 2 duplicate groups and 4 format problems. I counted those by hand first (the working is in the docstring of `backend/tests/test_quality.py`) and the test asserts them.
 
-- **Only in one system.** Records are matched on normalized email. Records without an email are matched on last name + company with a similarity score (rapidfuzz, threshold 90), and the score is shown.
-- **Matched but fields disagree** for phone, title and company, both values side by side. Phones are compared by digits, so `+13125550100` and `(312) 555-0100` are not a conflict.
-- **Likely duplicates inside each system:** same key, different ids.
-- **Format problems:** invalid emails, phones not in E.164, missing last name or company.
+## Evaluation
 
-The report is read-only. It never writes to either CRM, and a test checks that.
+`backend/eval/` builds a fixed set of 100 rows where I know the right answer for each one: messy formatting, 10 duplicates, 10 invalid rows, 12 people who already exist in the CRM, 4 with no email. It runs them through the full pipeline and scores five things.
 
-On the 15 demo records (8 in Salesforce, 7 in HubSpot) it finds 4 matches, 3 + 2 unmatched, 3 field conflicts, 2 duplicate groups and 4 format problems. Those counts are worked out by hand in the docstring of `backend/tests/test_quality.py` and asserted there.
+| | Salesforce (mock) | HubSpot (mock) |
+|---|---|---|
+| Field mapping: every column auto-mapped correctly | 12/12 | 12/12 |
+| Validation: only the bad rows rejected, each for the right reason | 100/100 | 100/100 |
+| Dedupe: duplicates caught, linked to the right row, gaps filled | 100/100 | 100/100 |
+| Sync: right values in the CRM, right create vs update | 81/81 | 81/81 |
+| Re-run creates nothing new | 3/3 | 3/3 |
 
-## Evaluation: 100 records, 5 criteria
+Both columns are the mocks, so this scores my pipeline and says nothing about the live APIs. CI runs it against PostgreSQL on every push. Report: [docs/eval-report.md](docs/eval-report.md).
 
-`backend/eval/` builds a fixed 100-row dataset with known answers and runs it through the whole pipeline. The rows include messy formatting, 10 duplicates, 10 invalid rows, 12 records that already exist in the CRM, and 4 with no email.
+```bash
+cd backend
+pytest -q                                   # 59 tests
+python -m eval.run_eval --target both
+TEST_DATABASE_URL=postgresql://... pytest   # same tests on PostgreSQL
+```
 
-| # | Criterion | Salesforce (mock) | HubSpot (mock) |
-|---|---|---|---|
-| 1 | Field mapping: every column auto-mapped correctly | 12/12 | 12/12 |
-| 2 | Validation: exactly the bad rows rejected, each for the right reason | 100/100 | 100/100 |
-| 3 | Dedupe & merge: duplicates caught, linked to the right row, missing fields filled | 100/100 | 100/100 |
-| 4 | Sync accuracy: correct values in the CRM, create vs update correct | 81/81 | 81/81 |
-| 5 | Idempotency: re-running the same file creates zero new records | 3/3 | 3/3 |
-
-Full report: [docs/eval-report.md](docs/eval-report.md). Both columns run against the mocks, so they measure the pipeline, not the live APIs. CI runs the evaluation against PostgreSQL on every push.
-
-## Architecture
+## Layout
 
 ```mermaid
 flowchart LR
@@ -94,96 +138,48 @@ flowchart LR
     C --> M[MockCRM]
 ```
 
-- **frontend/**: React single-page app, a four-step wizard, import history and the data-quality page
-- **backend/app/**: Flask API (`routes.py`), import pipeline (`pipeline.py`), field definitions and auto-mapping (`fields.py`), cleaning and validation (`transform.py`), dedupe (`dedupe.py`), CRM protocol, retry helper and mock (`crm.py`), the two clients, and the report (`quality.py`)
-- **PostgreSQL**: `import_jobs` and `staged_records` tables. Every row keeps its raw data, cleaned data, status, errors, duplicate link and CRM id, which gives a full audit trail.
+`backend/app/` has the routes, the pipeline, field definitions and auto-mapping (`fields.py`), cleaning (`transform.py`), dedupe, the protocol plus retry helper plus mock (`crm.py`), one file per CRM client, and `quality.py`.
 
-The customer demo script, which ties each requirement to its business value, is in [docs/demo-script.md](docs/demo-script.md).
+Postgres has two tables, `import_jobs` and `staged_records`. A staged record keeps the raw row, the cleaned row, its status, errors, which row it duplicates and its CRM id, so you can always trace what happened to any line of the file.
 
-## Run it locally
+There's a demo script that ties each feature to why a customer would care: [docs/demo-script.md](docs/demo-script.md).
 
-No accounts or keys needed. Both CRMs are mocked until you add credentials.
+## Using real CRMs
 
-### Docker (app + PostgreSQL)
+**Salesforce** (free Developer Edition or a sandbox):
 
-```bash
-docker compose up --build
-```
+1. Setup → App Manager → New Connected App (or External Client App). Turn on OAuth and the Client Credentials Flow, add the `api` scope.
+2. Manage → Edit Policies → set a Run As user. A dedicated integration user is best.
+3. Copy `.env.example` to `.env` and fill in `SF_DOMAIN_URL`, `SF_CLIENT_ID`, `SF_CLIENT_SECRET`.
 
-Open http://localhost:8000 and click **Use the sample file**.
+**HubSpot** (free developer test account):
 
-### Without Docker
+1. In the test account, create a private app with scopes `crm.objects.contacts.read`, `crm.objects.contacts.write`, `crm.schemas.contacts.read`.
+2. Put the token in `.env` as `HUBSPOT_TOKEN`.
 
-```bash
-# API (uses SQLite if DATABASE_URL isn't set)
-cd backend
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements-dev.txt
-flask --app wsgi run --port 5000
-
-# Front end, in a second terminal (proxies /api to :5000)
-cd frontend
-npm install
-npm run dev
-```
-
-Open http://localhost:5173.
-
-### Tests and evaluation
-
-```bash
-cd backend
-pytest -q                                   # 59 tests
-python -m eval.run_eval --target both       # 100 records, 5 criteria, both CRMs
-TEST_DATABASE_URL=postgresql://... pytest   # run against PostgreSQL
-```
-
-## Connecting real CRMs
-
-**Salesforce** (a free Developer Edition or a sandbox):
-
-1. **Setup → App Manager → New Connected App** (or an External Client App). Enable OAuth and the **Client Credentials Flow**, and add the `api` scope.
-2. Under **Manage → Edit Policies**, set a **Run As** user, ideally a dedicated integration user.
-3. Copy `.env.example` to `.env` and fill in `SF_DOMAIN_URL` (your My Domain URL), `SF_CLIENT_ID` and `SF_CLIENT_SECRET`.
-
-**HubSpot** (a free developer test account):
-
-1. In the test account, create a private app with the scopes `crm.objects.contacts.read`, `crm.objects.contacts.write` and `crm.schemas.contacts.read`.
-2. Put its token in `.env` as `HUBSPOT_TOKEN`.
-
-Restart. The header badges show which CRMs are live.
+Restart and the badges in the header show which ones are live.
 
 ## API
 
-| Method | Path | Purpose |
+| Method | Path | |
 |---|---|---|
-| `POST` | `/api/imports` | Upload a CSV (multipart `file`, optional `target`) → headers, preview, suggested mapping |
-| `POST` | `/api/imports/sample?target=` | Load the bundled sample file |
-| `GET` | `/api/imports` · `/api/imports/:id` | Import history / one import |
-| `PUT` | `/api/imports/:id/mapping` | Apply a mapping → normalize, validate, dedupe |
-| `GET` | `/api/imports/:id/records?status=` | Paged rows (`valid`, `invalid`, `duplicate`, `synced`, `failed`) |
-| `POST` | `/api/imports/:id/sync` | Push to the import's target CRM |
-| `GET` | `/api/imports/:id/errors.csv` | Exceptions file |
-| `GET` | `/api/crm` · `/api/crm/:name/fields` | CRMs and whether each is live / fields you can map to |
-| `GET` | `/api/quality-report` · `/api/quality-report/:section.csv` | Cross-CRM report / one section as CSV |
-| `GET` | `/api/health` | Status |
+| `POST` | `/api/imports` | upload a CSV (multipart `file`, optional `target`) |
+| `POST` | `/api/imports/sample?target=` | load the bundled sample |
+| `GET` | `/api/imports`, `/api/imports/:id` | history, one import |
+| `PUT` | `/api/imports/:id/mapping` | apply a mapping: clean, validate, dedupe |
+| `GET` | `/api/imports/:id/records?status=` | paged rows |
+| `POST` | `/api/imports/:id/sync` | push to that import's CRM |
+| `GET` | `/api/imports/:id/errors.csv` | exceptions file |
+| `GET` | `/api/crm`, `/api/crm/:name/fields` | which CRMs are live, fields you can map to |
+| `GET` | `/api/quality-report`, `/api/quality-report/:section.csv` | the report, one section as CSV |
+| `GET` | `/api/health` | status |
 
-## Design decisions
+## Loose ends
 
-- **A protocol, not a base class.** The two clients share almost no code: one speaks SOQL and composite collections, the other a search API and batch endpoints. What they share is the six calls the pipeline makes, so that is all the protocol says. The mock satisfies it too, which is why the whole thing runs with no accounts.
-- **One retry helper for both clients.** `request_with_retry` handles 429 and 5xx with `Retry-After` or exponential backoff, capped at 5 tries. Each client keeps its own error parsing.
-- **HubSpot batches fall back to single records.** Salesforce reports success or failure per record. HubSpot rejects a whole batch of 100 for one invalid email. Resending that batch one by one costs up to 100 extra calls, but 99 good records get in and the bad one gets its own message in the exceptions CSV.
-- **Fuzzy matching only when there is no email, with a high threshold.** Email is exact and cheap. Name + company at 90 catches `Obrien` / `O'Brian` at the same company, and does not match two different people who share an employer. A lower threshold finds more but starts merging different people, which in a CRM is worse than a missed match.
-- **The quality report is read-only.** Deciding which value is right when two systems disagree is a human call. The report shows both values and leaves it there.
-- **Mapping uses the Salesforce field names for both targets.** It kept validation and dedupe unchanged when HubSpot was added. The cost is that HubSpot-only properties can't be mapped to.
+- Run the HubSpot client against a real test portal. Import the 100 records twice and confirm the second run only updates.
+- `staged_records` still has columns called `sf_id` and `sf_error`. They hold HubSpot ids now too. I left the rename for later because it touches every query.
+- Only Leads on the Salesforce side. Contacts and Accounts need their own field lists and match rules.
+- 10,000 rows per file is the cap. Past that it should use Salesforce's Bulk API 2.0.
+- The quality report is a snapshot. Keeping history would show whether the data is getting cleaner or worse.
 
-## What I'd do next
-
-- Run the HubSpot client against a real test portal: import the 100-record set twice and check the second run only updates.
-- Schedule the quality report and keep history, so you can see whether the data is getting cleaner.
-- Rename the `sf_id` / `sf_error` columns in `staged_records`. They hold HubSpot ids too now.
-- Contacts and Accounts on the Salesforce side, and the Bulk API 2.0 for files over 10,000 rows.
-
-## License
-
-MIT
+MIT license.
