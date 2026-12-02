@@ -14,7 +14,7 @@ test:
 	cd backend && pytest -q
 
 eval:
-	cd backend && python -m eval.run_eval --report ../docs/eval-report.md
+	cd backend && python -m eval.run_eval --target both --report ../docs/eval-report.md
 
 up:
 	docker compose up --build
