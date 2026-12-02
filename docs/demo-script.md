@@ -1,7 +1,7 @@
 # 5-minute customer demo script
 
 **Audience:** a sales-ops or RevOps lead who onboards lead lists into Salesforce today with spreadsheets and Data Loader.
-**Setup:** app running (`docker compose up`), browser at http://localhost:8000, `docs/architecture.png` open in a second tab.
+**Setup:** app running (`docker compose up`), browser at http://localhost:8000, the architecture diagram from the README open in a second tab.
 
 ## Requirements and the business value they deliver
 
@@ -49,7 +49,7 @@ Click **Sync 19 records**. Result: **17 created, 2 updated**.
 Optional: run the same file again from the history panel to show **0 created, 19 updated**.
 
 ### 4:30 – 5:00 · Architecture and proof
-Switch to `docs/architecture.png`. React front end, Flask API, PostgreSQL staging tables, Salesforce REST API
+Switch to the architecture diagram in the README. React front end, Flask API, PostgreSQL staging tables, Salesforce REST API
 with OAuth client credentials.
 > "We tested it on 100 records against 5 criteria: mapping, validation, dedupe, sync accuracy, and re-run
 > safety. All five pass, and the report is in the repo. Next step would be pointing it at your sandbox org."
